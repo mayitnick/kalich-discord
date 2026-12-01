@@ -1,0 +1,9 @@
+services:
+  kalich-bot:
+    build: .
+    container_name: kalich-discord-bot
+    restart: unless-stopped
+    env_file:
+      - .env
+    volumes:
+      - ./data.db:/app/data.db

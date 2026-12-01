@@ -1,0 +1,17 @@
+# Секреты и локальная база
+.env
+data.db
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+
+# IDE и система
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
