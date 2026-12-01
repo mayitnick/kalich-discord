@@ -90,6 +90,46 @@ def init_db():
                 channel_id INTEGER PRIMARY KEY
             )
         """)
+
+        # Таблица настроек Starboard (/starboard)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS starboard_settings (
+                guild_id INTEGER PRIMARY KEY,
+                channel_id INTEGER NOT NULL,
+                threshold INTEGER NOT NULL DEFAULT 5
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS starboard_posts (
+                original_msg_id INTEGER PRIMARY KEY,
+                starboard_msg_id INTEGER NOT NULL
+            )
+        """)
+
+        # Таблица временных голосовых каналов (/tempvoice)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS tempvoice_settings (
+                guild_id INTEGER PRIMARY KEY,
+                lobby_channel_id INTEGER NOT NULL
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS tempvoice_channels (
+                channel_id INTEGER PRIMARY KEY,
+                owner_id INTEGER NOT NULL
+            )
+        """)
+
+        # Таблица анонимных признаний (/confess)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS confessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                guild_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL,
+                text TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+        """)
         conn.commit()
 
 
