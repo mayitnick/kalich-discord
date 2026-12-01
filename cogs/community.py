@@ -8,17 +8,134 @@ from config import EMOTIONS
 from db import get_connection
 
 
+class RenameVoiceModal(nextcord.ui.Modal):
+    """Модальное окно для переименования приватной комнаты."""
+
+    def __init__(self):
+        super().__init__(title="✏️ Переименовать комнату")
+        self.name_input = nextcord.ui.TextInput(
+            label="Новое название",
+            placeholder="Например: Чилл под lo-fi",
+            required=True,
+            max_length=50
+        )
+        self.add_item(self.name_input)
+
+    async def callback(self, interaction: Interaction):
+        await interaction.channel.edit(name=self.name_input.value.strip())
+        await interaction.response.send_message(
+            f"Комната переименована в **{self.name_input.value.strip()}**! `{EMOTIONS['happy']}`",
+            ephemeral=True
+        )
+
+
+class LimitVoiceModal(nextcord.ui.Modal):
+    """Модальное окно для установки лимита участников."""
+
+    def __init__(self):
+        super().__init__(title="👥 Лимит участников")
+        self.limit_input = nextcord.ui.TextInput(
+            label="Максимум человек (0 — без лимита)",
+            placeholder="Например: 5",
+            required=True,
+            max_length=2
+        )
+        self.add_item(self.limit_input)
+
+    async def callback(self, interaction: Interaction):
+        try:
+            limit = int(self.limit_input.value.strip())
+            if not (0 <= limit <= 99):
+                raise ValueError
+        except ValueError:
+            await interaction.response.send_message(
+                f"Введи число от 0 до 99! `{EMOTIONS['shock']}`", ephemeral=True
+            )
+            return
+
+        await interaction.channel.edit(user_limit=limit)
+        text = "лимит снят" if limit == 0 else f"лимит: **{limit} чел.**"
+        await interaction.response.send_message(f"Готово: {text} `{EMOTIONS['happy']}`", ephemeral=True)
+
+
+class VoiceUserActionView(nextcord.ui.View):
+    """Выбор участника для кика или передачи прав владельца комнаты."""
+
+    def __init__(self, action: str, control_view: "TempVoiceControlView"):
+        super().__init__(timeout=60)
+        self.action = action
+        self.control_view = control_view
+
+    @nextcord.ui.user_select(placeholder="Выбери участника...", min_values=1, max_values=1)
+    async def select_user(self, select: nextcord.ui.UserSelect, interaction: Interaction):
+        target = select.values[0]
+        if not isinstance(target, nextcord.Member):
+            target = interaction.guild.get_member(target.id)
+
+        if self.action == "kick":
+            if target and target.voice and target.voice.channel == interaction.channel:
+                await target.move_to(None, reason="Кикнут владельцем приватки")
+                await interaction.response.edit_message(
+                    content=f"Отключил **{target.display_name}** от комнаты `{EMOTIONS['cozy']}`",
+                    view=None
+                )
+            else:
+                await interaction.response.edit_message(
+                    content=f"Этот участник сейчас не в твоей комнате `{EMOTIONS['shock']}`",
+                    view=None
+                )
+        elif self.action == "transfer":
+            if not target or target.bot:
+                await interaction.response.edit_message(
+                    content=f"Нельзя передать права боту! `{EMOTIONS['shock']}`", view=None
+                )
+                return
+            self.control_view.owner_id = target.id
+            with get_connection() as conn:
+                conn.execute(
+                    "UPDATE tempvoice_channels SET owner_id = ? WHERE channel_id = ?",
+                    (target.id, interaction.channel.id)
+                )
+                conn.commit()
+            await interaction.response.edit_message(
+                content=f"Права владельца переданы **{target.display_name}**! `{EMOTIONS['happy']}`",
+                view=None
+            )
+
+
 class TempVoiceControlView(nextcord.ui.View):
-    """Панель управления приватным голосовым каналом."""
+    """Расширенная панель управления приватным голосовым каналом."""
 
     def __init__(self, owner_id: int):
         super().__init__(timeout=None)
         self.owner_id = owner_id
         self.is_locked = False
+        self.is_hidden = False
 
-    @nextcord.ui.button(label="Закрыть/Открыть", style=nextcord.ButtonStyle.secondary, emoji="🔒")
+    def _is_owner(self, interaction: Interaction) -> bool:
+        return interaction.user.id == self.owner_id
+
+    @nextcord.ui.button(label="Имя", style=nextcord.ButtonStyle.primary, emoji="✏️", row=0)
+    async def rename_btn(self, button: nextcord.ui.Button, interaction: Interaction):
+        if not self._is_owner(interaction):
+            await interaction.response.send_message(
+                f"Только владелец комнаты может ей управлять! `{EMOTIONS['shock']}`", ephemeral=True
+            )
+            return
+        await interaction.response.send_modal(RenameVoiceModal())
+
+    @nextcord.ui.button(label="Лимит", style=nextcord.ButtonStyle.primary, emoji="👥", row=0)
+    async def limit_btn(self, button: nextcord.ui.Button, interaction: Interaction):
+        if not self._is_owner(interaction):
+            await interaction.response.send_message(
+                f"Только владелец комнаты может ей управлять! `{EMOTIONS['shock']}`", ephemeral=True
+            )
+            return
+        await interaction.response.send_modal(LimitVoiceModal())
+
+    @nextcord.ui.button(label="Закрыть/Открыть", style=nextcord.ButtonStyle.secondary, emoji="🔒", row=0)
     async def toggle_lock(self, button: nextcord.ui.Button, interaction: Interaction):
-        if interaction.user.id != self.owner_id:
+        if not self._is_owner(interaction):
             await interaction.response.send_message(
                 f"Только владелец комнаты может ей управлять! `{EMOTIONS['shock']}`", ephemeral=True
             )
@@ -32,18 +149,43 @@ class TempVoiceControlView(nextcord.ui.View):
         state = "закрыта 🔒" if self.is_locked else "открыта 🔓"
         await interaction.response.send_message(f"Комната теперь **{state}**!", ephemeral=True)
 
-    @nextcord.ui.button(label="Лимит: 5", style=nextcord.ButtonStyle.secondary, emoji="👥")
-    async def set_limit_5(self, button: nextcord.ui.Button, interaction: Interaction):
-        if interaction.user.id != self.owner_id:
+    @nextcord.ui.button(label="Скрыть/Показать", style=nextcord.ButtonStyle.secondary, emoji="👁️", row=1)
+    async def toggle_hide(self, button: nextcord.ui.Button, interaction: Interaction):
+        if not self._is_owner(interaction):
             await interaction.response.send_message(
                 f"Только владелец комнаты может ей управлять! `{EMOTIONS['shock']}`", ephemeral=True
             )
             return
 
-        new_limit = 0 if interaction.channel.user_limit == 5 else 5
-        await interaction.channel.edit(user_limit=new_limit)
-        text = "лимит снят" if new_limit == 0 else "лимит: **5 мест**"
-        await interaction.response.send_message(f"Готово: {text} `{EMOTIONS['happy']}`", ephemeral=True)
+        self.is_hidden = not self.is_hidden
+        overwrite = interaction.channel.overwrites_for(interaction.guild.default_role)
+        overwrite.view_channel = not self.is_hidden
+        await interaction.channel.set_permissions(interaction.guild.default_role, overwrite=overwrite)
+
+        state = "скрыта 👁️" if self.is_hidden else "видна всем 👀"
+        await interaction.response.send_message(f"Комната теперь **{state}**!", ephemeral=True)
+
+    @nextcord.ui.button(label="Кикнуть", style=nextcord.ButtonStyle.danger, emoji="🥾", row=1)
+    async def kick_btn(self, button: nextcord.ui.Button, interaction: Interaction):
+        if not self._is_owner(interaction):
+            await interaction.response.send_message(
+                f"Только владелец комнаты может ей управлять! `{EMOTIONS['shock']}`", ephemeral=True
+            )
+            return
+        await interaction.response.send_message(
+            "Кого отключить от комнаты?", view=VoiceUserActionView("kick", self), ephemeral=True
+        )
+
+    @nextcord.ui.button(label="Передать права", style=nextcord.ButtonStyle.success, emoji="👑", row=1)
+    async def transfer_btn(self, button: nextcord.ui.Button, interaction: Interaction):
+        if not self._is_owner(interaction):
+            await interaction.response.send_message(
+                f"Только владелец комнаты может ей управлять! `{EMOTIONS['shock']}`", ephemeral=True
+            )
+            return
+        await interaction.response.send_message(
+            "Кому передать управление комнатой?", view=VoiceUserActionView("transfer", self), ephemeral=True
+        )
 
 
 class ConfessModal(nextcord.ui.Modal):
