@@ -13,6 +13,8 @@ class TupperCog(commands.Cog):
         self.bot = bot
         # Кэш авторов прокси-сообщений: {message_id: user_id}
         self.proxy_authors: dict[int, int] = {}
+        # Автопрокси: {user_id: tupper_id}
+        self.autoproxy: dict[int, int] = {}
 
     async def _get_or_create_webhook(self, channel: nextcord.TextChannel) -> nextcord.Webhook | None:
         """Находит вебхук Калича в канале или создаёт новый."""
@@ -65,7 +67,28 @@ class TupperCog(commands.Cog):
                     wait=True
                 )
                 self.proxy_authors[sent_msg.id] = message.author.id
-                break
+                return
+
+        # Если включён автопрокси и сообщение не начинается с '\'
+        auto_id = self.autoproxy.get(message.author.id)
+        if auto_id and not message.content.startswith("\\"):
+            t = next((row for row in tuppers if row["id"] == auto_id), None)
+            if t:
+                webhook = await self._get_or_create_webhook(message.channel)
+                if webhook:
+                    try:
+                        await message.delete()
+                    except nextcord.Forbidden:
+                        pass
+                    files = [await att.to_file() for att in message.attachments]
+                    sent_msg = await webhook.send(
+                        content=message.content or None,
+                        username=t["name"],
+                        avatar_url=t["avatar_url"] or None,
+                        files=files,
+                        wait=True
+                    )
+                    self.proxy_authors[sent_msg.id] = message.author.id
 
     # ==================== SLASH COMMANDS (/tupper) ====================
 
@@ -140,6 +163,39 @@ class TupperCog(commands.Cog):
                 f"Персонаж `#{tupper_id}` удалён `{EMOTIONS['cozy']}`",
                 ephemeral=True
             )
+
+    @tupper.subcommand(name="auto", description="Включить или выключить автопрокси для персонажа")
+    async def tupper_auto(
+        self,
+        interaction: Interaction,
+        tupper_id: int = SlashOption(description="ID персонажа (или 0 чтобы выключить)", default=0)
+    ):
+        if tupper_id == 0:
+            self.autoproxy.pop(interaction.user.id, None)
+            await interaction.response.send_message(
+                f"Автопрокси выключен! `{EMOTIONS['cozy']}`", ephemeral=True
+            )
+            return
+
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT name FROM tuppers WHERE id = ? AND user_id = ?",
+                (tupper_id, interaction.user.id)
+            ).fetchone()
+
+        if not row:
+            await interaction.response.send_message(
+                f"Не нашёл у тебя персонажа `#{tupper_id}` `{EMOTIONS['shock']}`",
+                ephemeral=True
+            )
+            return
+
+        self.autoproxy[interaction.user.id] = tupper_id
+        await interaction.response.send_message(
+            f"Автопрокси включён для **{row['name']}**! `{EMOTIONS['happy']}`\n"
+            f"*(Чтобы написать от себя, начни сообщение с `\\`. Выключить: `/tupper auto 0`)*",
+            ephemeral=True
+        )
 
     # ==================== CONTEXT MENU (ПКМ -> Приложения) ====================
 

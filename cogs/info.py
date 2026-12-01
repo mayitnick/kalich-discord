@@ -6,6 +6,82 @@ from config import EMOTIONS
 from db import get_guild_prefix, set_guild_prefix
 
 
+class HelpSelect(nextcord.ui.Select):
+    """Выпадающее меню для выбора раздела в /help."""
+
+    def __init__(self):
+        options = [
+            nextcord.SelectOption(label="Информация", emoji="📋", description="Общие команды и настройка префикса"),
+            nextcord.SelectOption(label="Модерирование", emoji="🛡️", description="Муты, баны, варны, очистка, временные роли"),
+            nextcord.SelectOption(label="Утилиты", emoji="🔧", description="Напоминания, идеи, дни рождения, калькулятор"),
+            nextcord.SelectOption(label="Розыгрыши", emoji="🎉", description="Giveaway-бот и кнопки участия"),
+            nextcord.SelectOption(label="Тапперы и Вебхуки", emoji="🎭", description="Персонажи, /send, /welcomer, /autopublish"),
+            nextcord.SelectOption(label="Пасхалки Калича", emoji="🎧", description="Уютные и игривые команды"),
+        ]
+        super().__init__(placeholder="Выбери раздел команд...", options=options)
+
+    async def callback(self, interaction: Interaction):
+        choice = self.values[0]
+        embeds = {
+            "Информация": nextcord.Embed(
+                title="📋 Информация",
+                description="`/help` `/info` `/serverinfo` `/user` `/inviteinfo` `/ping` `/prefix`",
+                color=0xFF9F1C
+            ),
+            "Модерирование": nextcord.Embed(
+                title="🛡️ Модерирование (и ПКМ -> Приложения)",
+                description=(
+                    "`/mute` `/unmute` `/mutes` `/ban` `/unban` `/kick`\n"
+                    "`/warn` `/warns` `/remwarn` `/resetwarns`\n"
+                    "`/clear` `/purge user` `/purge images` `/slowmode`\n"
+                    "`/nickname set` `/nickname reset` `/temprole` `/temproles`"
+                ),
+                color=0xFF9F1C
+            ),
+            "Утилиты": nextcord.Embed(
+                title="🔧 Утилиты",
+                description=(
+                    "`/avatar` `/rand` `/math` `/emote`\n"
+                    "`/reminder create` `/reminder list` `/reminder remove`\n"
+                    "`/suggest` `/birthday set` `/birthday view`"
+                ),
+                color=0xFF9F1C
+            ),
+            "Розыгрыши": nextcord.Embed(
+                title="🎉 Розыгрыши (и ПКМ -> Приложения)",
+                description=(
+                    "`/ghelp` `/gabout` `/gping` `/ginvite`\n"
+                    "`/gstart` `/gcreate` `/gend` `/gdelete` `/greroll` `/glist`\n"
+                    "`/gsettings show` `/gsettings set color` `/gsettings set emoji`"
+                ),
+                color=0xFF9F1C
+            ),
+            "Тапперы и Вебхуки": nextcord.Embed(
+                title="🎭 Тапперы и Вебхуки",
+                description=(
+                    "`/tupper create` `/tupper list` `/tupper delete` `/tupper auto`\n"
+                    "`/send` `/webhook create` `/webhook list` `/webhook send`\n"
+                    "`/welcomer set` `/welcomer off` `/autopublish`"
+                ),
+                color=0xFF9F1C
+            ),
+            "Пасхалки Калича": nextcord.Embed(
+                title="🎧 Пасхалки Калича",
+                description="`/kalich` `/saturday` `/lofi` `/pat` `/tea` `/headphones`",
+                color=0xFF9F1C
+            ),
+        }
+        embed = embeds[choice]
+        embed.set_footer(text=f"Слушаю lo-fi биты в наушниках • {EMOTIONS['happy']}")
+        await interaction.response.edit_message(embed=embed)
+
+
+class HelpView(nextcord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=120)
+        self.add_item(HelpSelect())
+
+
 class InfoCog(commands.Cog):
     """Информационные команды: /help, /info, /serverinfo, /user, /inviteinfo."""
 
@@ -17,35 +93,11 @@ class InfoCog(commands.Cog):
         """Показывает категории и команды бота."""
         embed = nextcord.Embed(
             title=f"🦊 Команды Калича `{EMOTIONS['happy']}`",
-            description="Да-да, я тут! Вот что я умею. Выбирай нужную команду через `/`~",
+            description="Да-да, я тут! Выбери нужный раздел в меню ниже, чтобы посмотреть команды~",
             color=0xFF9F1C
         )
-        embed.add_field(
-            name="📋 Информация",
-            value="`/help` `/info` `/serverinfo` `/user` `/inviteinfo` `/ping`",
-            inline=False
-        )
-        embed.add_field(
-            name="🛡️ Модерирование",
-            value=(
-                "`/mute` `/unmute` `/mutes` `/ban` `/unban` `/kick`\n"
-                "`/warn` `/warns` `/remwarn` `/resetwarns`\n"
-                "`/clear` `/slowmode` `/temprole` `/temproles`"
-            ),
-            inline=False
-        )
-        embed.add_field(
-            name="🔧 Утилиты",
-            value="`/avatar` `/reminder create` `/reminder list` `/reminder remove` `/rand` `/math` `/emote`",
-            inline=False
-        )
-        embed.add_field(
-            name="🎉 Розыгрыши и Пасхалки",
-            value="`/giveaway` `/reroll` `/kalich` `/saturday` `/lofi`",
-            inline=False
-        )
         embed.set_footer(text="Слушаю lo-fi биты и слежу за порядком 🎧")
-        await interaction.response.send_message(embed=embed)
+        await interaction.response.send_message(embed=embed, view=HelpView())
 
     @nextcord.slash_command(name="info", description="Информация о боте Каличе")
     async def info(self, interaction: Interaction):
