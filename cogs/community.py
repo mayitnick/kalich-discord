@@ -326,15 +326,21 @@ class CommunityCog(commands.Cog):
         if after.channel:
             with get_connection() as conn:
                 row = conn.execute(
-                    "SELECT lobby_channel_id FROM tempvoice_settings WHERE guild_id = ?",
+                    "SELECT lobby_channel_id, name_template, default_limit, category_id, panel_text "
+                    "FROM tempvoice_settings WHERE guild_id = ?",
                     (member.guild.id,)
                 ).fetchone()
 
             if row and after.channel.id == row["lobby_channel_id"]:
-                category = after.channel.category
+                category = (
+                    member.guild.get_channel(row["category_id"])
+                    if row["category_id"] else after.channel.category
+                )
+                room_name = row["name_template"].replace("{user}", member.display_name)[:100]
                 new_channel = await member.guild.create_voice_channel(
-                    name=f"🎙️ {member.display_name}",
-                    category=category
+                    name=room_name,
+                    category=category,
+                    user_limit=row["default_limit"]
                 )
                 await member.move_to(new_channel)
                 with get_connection() as conn:
@@ -344,8 +350,9 @@ class CommunityCog(commands.Cog):
                     )
                     conn.commit()
                 try:
+                    panel_msg = row["panel_text"].replace("{user}", member.mention)
                     await new_channel.send(
-                        f"Привет, {member.mention}! Это твоя личная комната `{EMOTIONS['cozy']}`",
+                        f"{panel_msg} `{EMOTIONS['cozy']}`",
                         view=TempVoiceControlView(member.id)
                     )
                 except nextcord.Forbidden:
@@ -371,22 +378,75 @@ class CommunityCog(commands.Cog):
     async def tempvoice(self, interaction: Interaction):
         pass
 
-    @tempvoice.subcommand(name="setup", description="Выбрать голосовой канал-лобби для создания приваток")
+    @tempvoice.subcommand(name="setup", description="Настроить лобби и стилистику приватных комнат")
     async def tempvoice_setup(
         self,
         interaction: Interaction,
-        lobby: nextcord.VoiceChannel = SlashOption(description="Канал, при входе в который создаётся комната")
+        lobby: nextcord.VoiceChannel = SlashOption(description="Канал-лобби, при входе в который создаётся комната"),
+        name_template: str = SlashOption(
+            description="Шаблон названия (используй {user})",
+            default="🎙️ {user}",
+            max_length=50
+        ),
+        default_limit: int = SlashOption(
+            description="Лимит мест по умолчанию (0 — без лимита)",
+            min_value=0,
+            max_value=99,
+            default=0
+        ),
+        category: nextcord.CategoryChannel = SlashOption(
+            description="Категория для комнат (если не указана — как у лобби)",
+            required=False
+        ),
+        panel_text: str = SlashOption(
+            description="Текст панели управления (используй {user})",
+            default="Привет, {user}! Это твоя личная комната",
+            max_length=300
+        )
     ):
+        cat_id = category.id if category else None
         with get_connection() as conn:
             conn.execute(
-                "INSERT OR REPLACE INTO tempvoice_settings (guild_id, lobby_channel_id) VALUES (?, ?)",
-                (interaction.guild.id, lobby.id)
+                "INSERT OR REPLACE INTO tempvoice_settings "
+                "(guild_id, lobby_channel_id, name_template, default_limit, category_id, panel_text) "
+                "VALUES (?, ?, ?, ?, ?, ?)",
+                (interaction.guild.id, lobby.id, name_template, default_limit, cat_id, panel_text)
             )
             conn.commit()
         await interaction.response.send_message(
-            f"Готово! При входе в {lobby.mention} Калич будет создавать приватную комнату `{EMOTIONS['happy']}`",
+            f"Приватки настроены! `{EMOTIONS['happy']}`\n"
+            f"• **Лобби:** {lobby.mention}\n"
+            f"• **Шаблон имени:** `{name_template}`\n"
+            f"• **Лимит по умолчанию:** {default_limit if default_limit > 0 else 'Без лимита'}",
             ephemeral=True
         )
+
+    @tempvoice.subcommand(name="show", description="Показать текущие настройки приваток")
+    async def tempvoice_show(self, interaction: Interaction):
+        with get_connection() as conn:
+            row = conn.execute(
+                "SELECT lobby_channel_id, name_template, default_limit, category_id, panel_text "
+                "FROM tempvoice_settings WHERE guild_id = ?",
+                (interaction.guild.id,)
+            ).fetchone()
+        if not row:
+            await interaction.response.send_message(
+                f"Приватки на этом сервере ещё не настроены `{EMOTIONS['cozy']}`", ephemeral=True
+            )
+            return
+        cat_text = f"<#{row['category_id']}>" if row["category_id"] else "Как у лобби"
+        embed = nextcord.Embed(
+            title="🎙️ Настройки приватных комнат",
+            description=(
+                f"**Лобби:** <#{row['lobby_channel_id']}>\n"
+                f"**Категория:** {cat_text}\n"
+                f"**Шаблон имени:** `{row['name_template']}`\n"
+                f"**Лимит по умолчанию:** {row['default_limit'] if row['default_limit'] > 0 else 'Без лимита'}\n"
+                f"**Текст панели:** {row['panel_text']}"
+            ),
+            color=0xFF9F1C
+        )
+        await interaction.response.send_message(embed=embed, ephemeral=True)
 
     @tempvoice.subcommand(name="off", description="Отключить временные голосовые комнаты")
     async def tempvoice_off(self, interaction: Interaction):

@@ -110,9 +110,24 @@ def init_db():
         conn.execute("""
             CREATE TABLE IF NOT EXISTS tempvoice_settings (
                 guild_id INTEGER PRIMARY KEY,
-                lobby_channel_id INTEGER NOT NULL
+                lobby_channel_id INTEGER NOT NULL,
+                name_template TEXT NOT NULL DEFAULT '🎙️ {user}',
+                default_limit INTEGER NOT NULL DEFAULT 0,
+                category_id INTEGER,
+                panel_text TEXT NOT NULL DEFAULT 'Привет, {user}! Это твоя личная комната'
             )
         """)
+        # Безопасная миграция для существующих баз
+        for col_sql in [
+            "ALTER TABLE tempvoice_settings ADD COLUMN name_template TEXT NOT NULL DEFAULT '🎙️ {user}'",
+            "ALTER TABLE tempvoice_settings ADD COLUMN default_limit INTEGER NOT NULL DEFAULT 0",
+            "ALTER TABLE tempvoice_settings ADD COLUMN category_id INTEGER",
+            "ALTER TABLE tempvoice_settings ADD COLUMN panel_text TEXT NOT NULL DEFAULT 'Привет, {user}! Это твоя личная комната'",
+        ]:
+            try:
+                conn.execute(col_sql)
+            except sqlite3.OperationalError:
+                pass
         conn.execute("""
             CREATE TABLE IF NOT EXISTS tempvoice_channels (
                 channel_id INTEGER PRIMARY KEY,
